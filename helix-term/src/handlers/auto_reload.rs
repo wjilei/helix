@@ -55,7 +55,11 @@ impl ReloadHandler {
                 }
                 vcs_reload |= editor.diff_providers.needs_reload(fs_event);
 
-                let Some(doc_id) = editor.document_id_by_path(fs_event.path.as_std_path()) else {
+                let path = fs_event.path.as_std_path();
+                // Match the path format used when opening Windows buffers.
+                #[cfg(windows)]
+                let path = dunce::simplified(path);
+                let Some(doc_id) = editor.document_id_by_path(path) else {
                     continue;
                 };
 

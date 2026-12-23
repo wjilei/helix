@@ -1725,6 +1725,7 @@ dependencies = [
  "arc-swap",
  "crossterm",
  "dashmap",
+ "dunce",
  "futures-util",
  "grep-matcher",
  "grep-regex",
