@@ -56,7 +56,7 @@ parking_lot.workspace = true
 globset.workspace = true
 regex-cursor = "0.1.5"
 
-filesentry = { git = "https://github.com/helix-editor/filesentry", rev = "57713a3e062979f3c4f98c5506fee37385c8047d" }
+filesentry = { git = "https://github.com/helix-editor/filesentry", rev = "1dc25406d62ce03057a0004d97a4e6914ed9b3a9" }
 
 [dev-dependencies]
 quickcheck.workspace = true
