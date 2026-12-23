@@ -11,6 +11,23 @@ use std::{
 
 #[cfg(feature = "git")]
 mod git;
+#[cfg(feature = "git")]
+pub use git::blame::FileBlame;
+
+#[cfg(not(feature = "git"))]
+#[derive(Debug)]
+pub enum FileBlame {}
+
+#[cfg(not(feature = "git"))]
+impl FileBlame {
+    pub fn try_new(_file: PathBuf, _trust_full: bool) -> Result<Self> {
+        bail!("No Git support compiled in")
+    }
+
+    pub fn format_line(&self, _line: u32, _inserted: u32, _removed: u32, _format: &str) -> String {
+        match *self {}
+    }
+}
 
 mod diff;
 
@@ -22,7 +39,7 @@ pub use status::FileChange;
 
 /// Contains all active diff providers. Diff providers are compiled in via features. Currently
 /// only `git` is supported.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DiffProviderRegistry {
     providers: Vec<DiffProvider>,
 }
@@ -99,7 +116,7 @@ impl Default for DiffProviderRegistry {
 /// cloning [DiffProviderRegistry] as `Clone` cannot be used in trait objects.
 ///
 /// `Copy` is simply to ensure the `clone()` call is the simplest it can be.
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 enum DiffProvider {
     #[cfg(feature = "git")]
     Git,
