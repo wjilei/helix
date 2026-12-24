@@ -620,6 +620,8 @@ impl MappableCommand {
         blame_line, "Show blame for the current line",
         rotate_selections_first, "Make the first selection your primary one",
         rotate_selections_last, "Make the last selection your primary one",
+        open_or_focus_explorer, "Open or focus explorer",
+        reveal_current_file, "Reveal current file in explorer",
     );
 }
 
@@ -3318,6 +3320,38 @@ impl PathStyleConfig {
 
         Cell::from(Spans::from(spans))
     }
+}
+
+fn open_or_focus_explorer(cx: &mut Context) {
+    cx.callback.push(Box::new(|compositor, cx| {
+        if let Some(editor) = compositor.find::<ui::EditorView>() {
+            match editor.explorer.as_mut() {
+                Some(explorer) => explorer.focus(),
+                None => match ui::Explorer::new(cx) {
+                    Ok(explorer) => editor.explorer = Some(explorer),
+                    Err(err) => cx.editor.set_error(err.to_string()),
+                },
+            }
+        }
+    }));
+}
+
+fn reveal_current_file(cx: &mut Context) {
+    cx.callback.push(Box::new(|compositor, cx| {
+        if let Some(editor) = compositor.find::<ui::EditorView>() {
+            let result = match editor.explorer.as_mut() {
+                Some(explorer) => explorer.reveal_current_file(cx),
+                None => ui::Explorer::new(cx).and_then(|mut explorer| {
+                    explorer.reveal_current_file(cx)?;
+                    editor.explorer = Some(explorer);
+                    Ok(())
+                }),
+            };
+            if let Err(err) = result {
+                cx.editor.set_error(err.to_string());
+            }
+        }
+    }));
 }
 
 fn buffer_picker(cx: &mut Context) {

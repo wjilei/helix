@@ -293,6 +293,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
             "A-c" => toggle_line_comments,
             "?" => command_palette,
             "B" => blame_line,
+            "E" => reveal_current_file,
         },
         "z" => { "View"
             "z" | "c" => align_view_center,
