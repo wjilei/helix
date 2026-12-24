@@ -1,3 +1,6 @@
+mod folding;
+pub use folding::FoldAction;
+
 mod breadcrumbs;
 use breadcrumbs::Breadcrumbs;
 
@@ -1486,6 +1489,9 @@ impl Document {
         language_config: Option<Arc<syntax::config::LanguageConfiguration>>,
         loader: &syntax::Loader,
     ) {
+        for state in self.view_data.values_mut() {
+            state.folds = folding::Folds::default();
+        }
         self.language = language_config;
         self.syntax = self.language.as_ref().and_then(|config| {
             Syntax::new(self.text.slice(..), config.language(), loader)
@@ -1518,9 +1524,12 @@ impl Document {
 
     /// Select text within the [`Document`].
     pub fn set_selection(&mut self, view_id: ViewId, selection: Selection) {
-        // TODO: use a transaction?
-        self.selections
-            .insert(view_id, selection.ensure_invariants(self.text().slice(..)));
+        let text = self.text.slice(..);
+        let selection = selection.ensure_invariants(text);
+        if let Some(state) = self.view_data.get_mut(&view_id) {
+            state.folds.reveal(&selection, text);
+        }
+        self.selections.insert(view_id, selection);
         helix_event::dispatch(SelectionDidChange {
             doc: self,
             view: view_id,
@@ -1601,14 +1610,7 @@ impl Document {
 
         if changes.is_empty() {
             if let Some(selection) = transaction.selection() {
-                self.selections.insert(
-                    view_id,
-                    selection.clone().ensure_invariants(self.text.slice(..)),
-                );
-                helix_event::dispatch(SelectionDidChange {
-                    doc: self,
-                    view: view_id,
-                });
+                self.set_selection(view_id, selection.clone());
             }
             return true;
         }
@@ -1625,7 +1627,11 @@ impl Document {
                 .ensure_invariants(self.text.slice(..));
         }
 
-        for view_data in self.view_data.values_mut() {
+        for (id, view_data) in &mut self.view_data {
+            view_data.folds.apply_changes(changes);
+            if let Some(selection) = self.selections.get(id) {
+                view_data.folds.reveal(selection, self.text.slice(..));
+            }
             view_data.view_position.anchor = transaction
                 .changes()
                 .map_pos(view_data.view_position.anchor, Assoc::Before);
@@ -1765,14 +1771,7 @@ impl Document {
 
         // if specified, the current selection should instead be replaced by transaction.selection
         if let Some(selection) = transaction.selection() {
-            self.selections.insert(
-                view_id,
-                selection.clone().ensure_invariants(self.text.slice(..)),
-            );
-            helix_event::dispatch(SelectionDidChange {
-                doc: self,
-                view: view_id,
-            });
+            self.set_selection(view_id, selection.clone());
         }
 
         true
@@ -2702,6 +2701,7 @@ impl Document {
 #[derive(Debug, Default)]
 pub struct ViewData {
     view_position: ViewPosition,
+    folds: folding::Folds,
 }
 
 #[derive(Clone, Debug)]

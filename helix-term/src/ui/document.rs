@@ -116,7 +116,7 @@ pub fn render_text(
 
         // apply decorations before rendering a new line
         if grapheme.visual_pos.row as u16 != last_line_pos.visual_line {
-            if last_line_pos.doc_line == grapheme.line_idx {
+            if last_line_pos.doc_line == grapheme.block_line_idx {
                 last_line_pos.is_last_visual_line = false;
             }
 
@@ -131,8 +131,8 @@ pub fn render_text(
                 decorations.render_virtual_lines(renderer, last_line_pos, last_line_end)
             }
             last_line_pos = LinePos {
-                first_visual_line: grapheme.line_idx != last_line_pos.doc_line,
-                doc_line: grapheme.line_idx,
+                first_visual_line: grapheme.block_line_idx != last_line_pos.doc_line,
+                doc_line: grapheme.block_line_idx,
                 visual_line: grapheme.visual_pos.row as u16,
                 is_last_visual_line: true,
             };
@@ -158,7 +158,11 @@ pub fn render_text(
             }
         } else {
             GraphemeStyle {
-                syntax_style: syntax_highlighter.style,
+                syntax_style: if text_annotations.conceal_at(grapheme.char_idx).is_some() {
+                    renderer.text_style.patch(theme.get("ui.virtual.fold"))
+                } else {
+                    syntax_highlighter.style
+                },
                 overlay_style: overlay_highlighter.style,
             }
         };

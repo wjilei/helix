@@ -44,6 +44,7 @@ pub struct LanguageData {
     textobject_query: OnceLock<Option<TextObjectQuery>>,
     tag_query: OnceLock<Option<TagQuery>>,
     rainbow_query: OnceLock<Option<RainbowQuery>>,
+    fold_query: OnceLock<Option<FoldQuery>>,
 }
 
 impl LanguageData {
@@ -55,6 +56,7 @@ impl LanguageData {
             textobject_query: OnceLock::new(),
             tag_query: OnceLock::new(),
             rainbow_query: OnceLock::new(),
+            fold_query: OnceLock::new(),
         }
     }
 
@@ -185,6 +187,23 @@ impl LanguageData {
         })
         .with_context(|| format!("Failed to compile tags.scm query for '{name}'"))?;
         Ok(Some(TagQuery { query }))
+    }
+
+    fn fold_query(&self, loader: &Loader) -> Option<&FoldQuery> {
+        self.fold_query
+            .get_or_init(|| {
+                let grammar = self.syntax_config(loader)?.grammar;
+                let name = &self.config.language_id;
+                let text = read_query(name, "folds.scm");
+                if text.is_empty() {
+                    return None;
+                }
+                FoldQuery::new(grammar, &text)
+                    .with_context(|| format!("Failed to compile folds.scm query for '{name}'"))
+                    .map_err(|err| log::error!("{err:#}"))
+                    .ok()
+            })
+            .as_ref()
     }
 
     fn tag_query(&self, loader: &Loader) -> Option<&TagQuery> {
@@ -652,6 +671,36 @@ impl Syntax {
             |lang| loader.tag_query(lang).map(|q| &q.query),
             range,
         )
+    }
+
+    /// Regions captured by `@fold`, including injected languages. Paired syntax
+    /// tokens identify closers without inspecting text for delimiter-like strings.
+    /// Presentation policy and closed state belong to the view.
+    pub fn fold_ranges(
+        &self,
+        source: RopeSlice,
+        loader: &Loader,
+        range: impl RangeBounds<u32>,
+    ) -> Vec<FoldRange> {
+        let mut ranges = Vec::new();
+        let mut iter = self.query_iter::<_, (), _>(
+            source,
+            |lang| loader.language(lang).fold_query(loader).map(|q| &q.query),
+            range,
+        );
+        while let Some(event) = iter.next() {
+            let QueryIterEvent::Match(mat) = event else {
+                continue;
+            };
+            let query = loader
+                .language(iter.current_language())
+                .fold_query(loader)
+                .expect("a fold capture requires a fold query");
+            if Some(mat.capture) == query.capture {
+                ranges.push(FoldRange::new(source, &mat.node));
+            }
+        }
+        ranges
     }
 
     pub fn rainbow_highlights(
@@ -1184,6 +1233,61 @@ pub fn child_for_byte_range<'a>(node: &Node<'a>, range: ops::Range<u32>) -> Opti
     }
 
     None
+}
+
+/// A syntax fold's source extent and optional paired closing token.
+#[derive(Debug, Clone)]
+pub struct FoldRange {
+    /// Full captured region in document character indices.
+    pub range: ops::Range<usize>,
+    /// First character of a real paired closing token, when present.
+    pub closing_delimiter: Option<usize>,
+}
+
+impl FoldRange {
+    fn new(source: RopeSlice, node: &Node) -> Self {
+        let bytes = node.byte_range();
+        let closing_delimiter = node
+            .child_count()
+            .checked_sub(1)
+            .and_then(|index| node.child(index))
+            .filter(|closing| !closing.is_missing())
+            .filter(|closing| {
+                let opening = match closing.kind() {
+                    "}" => "{",
+                    "]" => "[",
+                    ")" => "(",
+                    _ => return false,
+                };
+                node.children()
+                    .any(|child| child.kind() == opening && !child.is_missing())
+            })
+            .map(|closing| source.byte_to_char(closing.start_byte() as usize));
+        Self {
+            range: source.byte_to_char(bytes.start as usize)
+                ..source.byte_to_char(bytes.end as usize),
+            closing_delimiter,
+        }
+    }
+}
+
+/// Compiled syntax folding captures.
+#[derive(Debug)]
+pub struct FoldQuery {
+    query: Query,
+    capture: Option<Capture>,
+}
+
+impl FoldQuery {
+    pub(crate) fn new(grammar: Grammar, source: &str) -> Result<Self> {
+        let query = Query::new(grammar, source, |_, predicate| {
+            Err(InvalidPredicateError::unknown(predicate))
+        })?;
+        Ok(Self {
+            capture: query.get_capture("fold"),
+            query,
+        })
+    }
 }
 
 #[derive(Debug)]

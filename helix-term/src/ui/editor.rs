@@ -128,14 +128,23 @@ impl EditorView {
             decorations.add_decoration(line_decoration);
         }
 
-        let syntax_highlighter =
-            Self::doc_syntax_highlighter(doc, view_offset.anchor, inner.height, &loader);
+        let text = doc.text().slice(..);
+        let anchor =
+            text_annotations.checkpoint_anchor(text, view_offset.anchor.min(text.len_chars()));
+        let first_line = text.char_to_line(anchor);
+        let last_line = view.estimate_last_doc_line(doc);
+        let block_end = text_annotations.block_end(text, text.line_to_char(last_line));
+        let height = text.char_to_line(block_end) + 1 - first_line;
+        let syntax_highlighter = doc.syntax().map(|syntax| {
+            let range = Self::viewport_byte_range(text, first_line, height);
+            syntax.highlighter(text, &loader, range.start as u32..range.end as u32)
+        });
         let mut overlays = Vec::new();
 
         overlays.push(Self::overlay_syntax_highlights(
             doc,
-            view_offset.anchor,
-            inner.height,
+            anchor,
+            height,
             &text_annotations,
         ));
 
@@ -347,12 +356,12 @@ impl EditorView {
     fn viewport_byte_range(
         text: helix_core::RopeSlice,
         row: usize,
-        height: u16,
+        height: usize,
     ) -> std::ops::Range<usize> {
         // Calculate viewport byte ranges:
         // Saturating subs to make it inclusive zero indexing.
         let last_line = text.len_lines().saturating_sub(1);
-        let last_visible_line = (row + height as usize).saturating_sub(1).min(last_line);
+        let last_visible_line = (row + height).saturating_sub(1).min(last_line);
         let start = text.line_to_byte(row.min(last_line));
         let end = text.line_to_byte(last_visible_line + 1);
 
@@ -371,7 +380,7 @@ impl EditorView {
         let syntax = doc.syntax()?;
         let text = doc.text().slice(..);
         let row = text.char_to_line(anchor.min(text.len_chars()));
-        let range = Self::viewport_byte_range(text, row, height);
+        let range = Self::viewport_byte_range(text, row, height as usize);
         let range = range.start as u32..range.end as u32;
 
         let highlighter = syntax.highlighter(text, loader, range);
@@ -381,7 +390,7 @@ impl EditorView {
     pub fn overlay_syntax_highlights(
         doc: &Document,
         anchor: usize,
-        height: u16,
+        height: usize,
         text_annotations: &TextAnnotations,
     ) -> OverlayHighlights {
         let text = doc.text().slice(..);
@@ -403,7 +412,7 @@ impl EditorView {
         let syntax = doc.syntax()?;
         let text = doc.text().slice(..);
         let row = text.char_to_line(anchor.min(text.len_chars()));
-        let visible_range = Self::viewport_byte_range(text, row, height);
+        let visible_range = Self::viewport_byte_range(text, row, height as usize);
         let start = syntax::child_for_byte_range(
             &syntax.tree().root_node(),
             visible_range.start as u32..visible_range.end as u32,

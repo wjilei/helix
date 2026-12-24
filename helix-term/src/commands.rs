@@ -1,9 +1,11 @@
 pub(crate) mod dap;
+mod folding;
 pub(crate) mod lsp;
 pub(crate) mod syntax;
 pub(crate) mod typed;
 
 pub use dap::*;
+use folding::*;
 use futures_util::FutureExt;
 use helix_event::status;
 use helix_stdx::{
@@ -559,6 +561,12 @@ impl MappableCommand {
         copy_between_registers, "Copy between two registers",
         align_view_middle, "Align view middle",
         align_view_top, "Align view top",
+        fold_close, "Close the innermost fold",
+        fold_open, "Open the fold at the cursor",
+        fold_toggle, "Toggle the fold at the cursor",
+        fold_selection, "Fold selected lines",
+        fold_all, "Close all syntax folds",
+        unfold_all, "Open all folds",
         align_view_center, "Align view center",
         align_view_bottom, "Align view bottom",
         scroll_up, "Scroll view up",
@@ -7236,7 +7244,10 @@ fn jump_to_word(cx: &mut Context, behaviour: Movement) {
     // This is not necessarily exact if there is virtual text like soft wrap.
     // It's ok though because the extra jump labels will not be rendered.
     let start = text.line_to_char(text.char_to_line(doc.view_offset(view.id).anchor));
-    let end = text.line_to_char(view.estimate_last_doc_line(doc) + 1);
+    let annotations = view.text_annotations(doc, None);
+    let block_end =
+        annotations.block_end(text, text.line_to_char(view.estimate_last_doc_line(doc)));
+    let end = text.line_to_char(text.char_to_line(block_end) + 1);
 
     let primary_selection = doc.selection(view.id).primary();
     let cursor = primary_selection.cursor(text);
@@ -7277,6 +7288,9 @@ fn jump_to_word(cx: &mut Context, behaviour: Movement) {
                 .chars_at(cursor_fwd.anchor)
                 .take_while(|&c| !char_is_word(c))
                 .count();
+            if annotations.conceal_at(cursor_fwd.from()).is_some() {
+                continue;
+            }
             words.push(cursor_fwd);
             if words.len() == jump_label_limit {
                 break 'outer;
@@ -7305,6 +7319,9 @@ fn jump_to_word(cx: &mut Context, behaviour: Movement) {
                 .reversed()
                 .take_while(|&c| !char_is_word(c))
                 .count();
+            if annotations.conceal_at(cursor_rev.from()).is_some() {
+                continue;
+            }
             words.push(cursor_rev);
             if words.len() == jump_label_limit {
                 break 'outer;
@@ -7315,6 +7332,7 @@ fn jump_to_word(cx: &mut Context, behaviour: Movement) {
             break;
         }
     }
+    drop(annotations);
     jump_to_label(cx, words, behaviour)
 }
 

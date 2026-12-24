@@ -393,11 +393,19 @@ impl View {
     #[inline]
     pub fn estimate_last_doc_line(&self, doc: &Document) -> usize {
         let doc_text = doc.text().slice(..);
-        let line = doc_text.char_to_line(doc.view_offset(self.id).anchor.min(doc_text.len_chars()));
-        // Saturating subs to make it inclusive zero indexing.
-        (line + self.inner_height(doc))
-            .min(doc_text.len_lines())
-            .saturating_sub(1)
+        let offset = doc.view_offset(self.id);
+        let mut annotations = TextAnnotations::default();
+        let folds = doc.folded_ranges(self.id);
+        annotations.set_conceals(folds);
+        let anchor =
+            annotations.checkpoint_anchor(doc_text, offset.anchor.min(doc_text.len_chars()));
+        helix_core::movement::document_line_at_offset(
+            doc_text,
+            doc_text.char_to_line(anchor),
+            helix_core::movement::Direction::Forward,
+            (offset.vertical_offset + self.inner_height(doc)).saturating_sub(1),
+            folds,
+        )
     }
 
     /// Calculates the last non-empty visual line on screen
@@ -413,7 +421,9 @@ impl View {
         let visual_height = doc.view_offset(self.id).vertical_offset + viewport.height as usize;
 
         // fast path when the EOF is not visible on the screen,
-        if self.estimate_last_doc_line(doc) < doc_text.len_lines() - 1 {
+        if annotations.conceals().is_empty()
+            && self.estimate_last_doc_line(doc) < doc_text.len_lines() - 1
+        {
             return visual_height.saturating_sub(1);
         }
 
@@ -478,6 +488,7 @@ impl View {
         theme: Option<&Theme>,
     ) -> TextAnnotations<'a> {
         let mut text_annotations = TextAnnotations::default();
+        text_annotations.set_conceals(doc.folded_ranges(self.id));
 
         if let Some(labels) = doc.jump_labels.get(&self.id) {
             let style = theme.and_then(|t| t.find_highlight("ui.virtual.jump-label"));

@@ -20,6 +20,7 @@ mod test {
     mod command_line;
     mod commands;
     mod completion;
+    mod folding;
     mod movement;
     mod splits;
 }
